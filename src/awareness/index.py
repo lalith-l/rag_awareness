@@ -1,8 +1,15 @@
-"""Write the same normalized vectors to a memmap (the oracle) and to Qdrant (the index)."""
+"""Write the same normalized vectors to a memmap (the oracle) and to Qdrant (the index).
+
+Supports resume: on a fresh run the memmap is preallocated and Qdrant is recreated.
+On resume, the existing memmap is opened in r+ mode, Qdrant is not recreated, and
+embedding continues from the last saved offset. Each batch is flushed to the memmap,
+ids.npy, and Qdrant before the progress marker is written.
+"""
 
 from __future__ import annotations
 
 import json
+import time
 
 import numpy as np
 from psycopg import Connection
@@ -10,7 +17,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from awareness.config import Settings
-from awareness.db import set_meta
+from awareness.db import get_meta_int, set_meta
 from awareness.embeddings import embed_passages
 
 
@@ -27,6 +34,14 @@ def recreate_collection(client: QdrantClient, settings: Settings) -> None:
     )
 
 
+def ensure_collection(client: QdrantClient, settings: Settings) -> None:
+    if not client.collection_exists(settings.collection):
+        client.create_collection(
+            collection_name=settings.collection,
+            vectors_config=VectorParams(size=settings.embedding_dim, distance=Distance.COSINE),
+        )
+
+
 def build_index(conn: Connection, settings: Settings, model: object, client: QdrantClient) -> int:
     count = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
     if count == 0:
@@ -35,16 +50,40 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
     settings.embedding_dir.mkdir(parents=True, exist_ok=True)
     vectors_path = settings.embedding_dir / "vectors.f32"
     ids_path = settings.embedding_dir / "ids.npy"
-    vectors = np.memmap(
-        vectors_path,
-        dtype=np.float32,
-        mode="w+",
-        shape=(count, settings.embedding_dim),
-    )
-    ids = np.empty(count, dtype=np.int64)
+    meta_path = settings.embedding_dir / "meta.json"
 
-    recreate_collection(client, settings)
-    written = 0
+    # Load progress
+    index_chunks_done = get_meta_int(conn, "index_chunks_done") or 0
+
+    fresh = not vectors_path.exists() or index_chunks_done == 0
+
+    if fresh:
+        # Preallocate memmap only after ingest completes (chunk count is known)
+        vectors = np.memmap(
+            vectors_path,
+            dtype=np.float32,
+            mode="w+",
+            shape=(count, settings.embedding_dim),
+        )
+        ids = np.empty(count, dtype=np.int64)
+        recreate_collection(client, settings)
+        start_offset = 0
+    else:
+        # Resume: open existing memmap in r+ mode
+        existing_meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        existing_count = existing_meta.get("count", count)
+        vectors = np.memmap(
+            vectors_path,
+            dtype=np.float32,
+            mode="r+",
+            shape=(existing_count, settings.embedding_dim),
+        )
+        ids = np.load(ids_path)
+        ensure_collection(client, settings)
+        start_offset = index_chunks_done
+
+    written = start_offset
+    started = time.perf_counter()
     batch_ids: list[int] = []
     batch_texts: list[str] = []
     batch_payloads: list[dict] = []
@@ -58,17 +97,33 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
             raise SystemExit(
                 f"Model returned dimension {embedded.shape[1]}, pins say {settings.embedding_dim}"
             )
-        points: list[PointStruct] = []
+        # Order: flush memmap, ids.npy, Qdrant first, then write progress marker
         for row, chunk_id, payload in zip(embedded, batch_ids, batch_payloads, strict=True):
             vectors[written] = row
             ids[written] = chunk_id
             written += 1
-            points.append(PointStruct(id=chunk_id, vector=row.tolist(), payload=payload))
+        vectors.flush()
+        np.save(ids_path, ids)
+
+        points = [
+            PointStruct(id=chunk_id, vector=row.tolist(), payload=payload)
+            for row, chunk_id, payload in zip(embedded, batch_ids, batch_payloads, strict=True)
+        ]
         client.upsert(collection_name=settings.collection, points=points, wait=True)
+
+        # Write progress AFTER data is durable
+        set_meta(conn, "index_chunks_done", str(written))
+        conn.commit()
+
         batch_ids.clear()
         batch_texts.clear()
         batch_payloads.clear()
-        print(f"embed {written}/{count}", flush=True)
+        elapsed = time.perf_counter() - started
+        rate = (written - start_offset) / max(elapsed, 0.001)
+        print(
+            f"embed {written}/{count}, {elapsed:.1f}s elapsed, {rate:.1f} chunks/s",
+            flush=True,
+        )
 
     cursor = conn.execute(
         """
@@ -78,7 +133,9 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
         ORDER BY c.id
         """
     )
-    for chunk_id, text, document_id, source_path, title in cursor:
+    all_rows = cursor.fetchall()
+
+    for chunk_id, text, document_id, source_path, title in all_rows[start_offset:]:
         batch_ids.append(int(chunk_id))
         batch_texts.append(text)
         batch_payloads.append(
@@ -96,6 +153,11 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
     if written != count:
         raise SystemExit(f"Embedded {written} chunks, table has {count}")
 
+    # Verify Qdrant point count matches memmap count
+    qdrant_count = client.count(collection_name=settings.collection).count
+    if qdrant_count != count:
+        raise SystemExit(f"Qdrant has {qdrant_count} points, expected {count}")
+
     vectors.flush()
     np.save(ids_path, ids)
     meta = {
@@ -104,7 +166,7 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
         "model": settings.embedding_model,
         "handbook_sha": settings.handbook_sha,
     }
-    (settings.embedding_dir / "meta.json").write_text(json.dumps(meta, indent=2))
+    meta_path.write_text(json.dumps(meta, indent=2))
     set_meta(conn, "embedding_model", settings.embedding_model)
     set_meta(conn, "embedding_count", str(count))
     conn.commit()

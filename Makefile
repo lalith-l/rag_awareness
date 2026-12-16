@@ -3,7 +3,7 @@ UV ?= uv
 export AWARENESS_ROOT := $(CURDIR)
 export PYTHONPATH := $(CURDIR)/src
 
-.PHONY: services sync test repro evaluate
+.PHONY: services sync test repro repro-clean evaluate
 
 services:
 	bash scripts/services.sh start
@@ -16,6 +16,9 @@ test: services sync
 
 repro: services sync
 	PYTHONPATH=$(CURDIR)/src $(UV) run --python $(PYTHON) python -m awareness.cli repro
+
+repro-clean: services sync
+	PYTHONPATH=$(CURDIR)/src $(UV) run --python $(PYTHON) python -m awareness.cli repro-clean
 
 evaluate: services sync
 	PYTHONPATH=$(CURDIR)/src $(UV) run --python $(PYTHON) python -m awareness.cli evaluate

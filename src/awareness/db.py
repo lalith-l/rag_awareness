@@ -50,6 +50,21 @@ def reset_database(conn: Connection, settings: Settings) -> None:
     conn.commit()
 
 
+def count_documents(conn: Connection) -> int:
+    row = conn.execute("SELECT count(*) FROM documents").fetchone()
+    return int(row[0]) if row else 0
+
+
+def count_chunks(conn: Connection) -> int:
+    row = conn.execute("SELECT count(*) FROM chunks").fetchone()
+    return int(row[0]) if row else 0
+
+
+def get_meta_int(conn: Connection, key: str) -> int | None:
+    row = conn.execute("SELECT value FROM corpus_meta WHERE key = %s", (key,)).fetchone()
+    return None if row is None else int(row[0])
+
+
 def set_meta(conn: Connection, key: str, value: str) -> None:
     conn.execute(
         """
