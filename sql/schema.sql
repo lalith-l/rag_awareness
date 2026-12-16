@@ -52,3 +52,36 @@ CREATE TABLE corpus_meta (
     key text PRIMARY KEY,
     value text NOT NULL
 );
+
+-- Phase 2: synthetic org + document permissions.
+-- Users belong to roles; roles are granted document source_path prefixes.
+-- Phase 3 leak harness uses these to verify no unauthorized document
+-- reaches a user through cache, summary, history, or retrieval.
+CREATE TABLE roles (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text NOT NULL UNIQUE,
+    description text NOT NULL DEFAULT ''
+);
+
+CREATE TABLE users (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_label text NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE user_roles (
+    user_id bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    role_id bigint NOT NULL REFERENCES roles (id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE document_access (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source_path text NOT NULL,
+    role_id bigint NOT NULL REFERENCES roles (id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (source_path, role_id)
+);
+
+CREATE INDEX document_access_source_path_idx ON document_access (source_path);
+CREATE INDEX document_access_role_id_idx ON document_access (role_id);

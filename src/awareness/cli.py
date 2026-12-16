@@ -29,6 +29,7 @@ from awareness.embeddings import load_model, tokenizer_for
 from awareness.evaluate import evaluate
 from awareness.index import build_index, qdrant_client
 from awareness.ingest import ingest_handbook
+from awareness.org import generate_org
 
 
 def _free_gib(path: str) -> float:
@@ -90,11 +91,13 @@ def _run_pipeline(settings: Settings, sha: str, model, tokenizer, conn, clean: b
         "skipped": ingest_stats["skipped"],
         "summaries": int(conn.execute("SELECT count(*) FROM unsafe_summaries").fetchone()[0]),
     }
+    org_stats = generate_org(conn)
     client = qdrant_client(settings)
     build_index(conn, settings, model, client)
     report = evaluate(conn, client, settings, model)
 
     report["ingest"] = real_ingest
+    report["org"] = org_stats
     report["repro_seconds"] = round(time.perf_counter() - started, 3)
     report["disk_free_gib_at_start"] = round(_free_gib(str(settings.root)), 2)
     return report
