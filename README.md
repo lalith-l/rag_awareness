@@ -30,4 +30,4 @@ The checkout is a sparse clone of `content/handbook` at the pinned SHA. This rep
 
 ## What the numbers are
 
-`source_hit_at_10` is how often the chunk a question sentence came from appears in the top 10. `brute_force_recall_at_10` is how often Qdrant’s exact search agrees with a numpy scan of the same vectors. Neither number is a leak rate. There is no authorization in this phase.
+`source_hit_at_10` is how often the chunk a question sentence came from appears in the top 10. `text_hit_at_10` is how often the question sentence appears in *any* top-10 chunk (a sibling chunk in the same document counts). `brute_force_recall_at_10` is how often Qdrant’s exact search agrees with a numpy scan of the same vectors. Neither number is a leak rate. There is no authorization in this phase.

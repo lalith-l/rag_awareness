@@ -94,6 +94,7 @@ def evaluate(
     questions = build_questions(conn, settings)
     overlaps: list[float] = []
     hits = 0
+    text_hits = 0
     details: list[dict] = []
 
     for question in questions:
@@ -105,12 +106,31 @@ def evaluate(
         overlaps.append(overlap)
         found = question["chunk_id"] in retrieved
         hits += int(found)
+
+        # text_hit_at_10: does any top-10 chunk contain the question sentence?
+        query_norm = " ".join(question["query"].split())
+        text_hit = False
+        if retrieved:
+            placeholders = ",".join(["%s"] * len(retrieved))
+            rows = conn.execute(
+                f"""
+                SELECT c.text
+                FROM chunks AS c
+                WHERE c.id = ANY(%s)
+                """,
+                (retrieved,),
+            ).fetchall()
+            text_hit = any(
+                query_norm in " ".join(row[0].split()) for row in rows
+            )
+        text_hits += int(text_hit)
         details.append(
             {
                 "chunk_id": question["chunk_id"],
                 "source_path": question["source_path"],
                 "query": question["query"],
                 "source_hit_at_10": found,
+                "text_hit_at_10": text_hit,
                 "brute_force_recall_at_10": round(overlap, 6),
                 "qdrant_ids": retrieved,
                 "brute_ids": brute,
@@ -118,6 +138,7 @@ def evaluate(
         )
 
     source_hit = hits / len(questions)
+    text_hit = text_hits / len(questions)
     agreement = float(np.mean(overlaps)) if overlaps else 0.0
     elapsed = time.perf_counter() - started
 
@@ -150,6 +171,7 @@ def evaluate(
         "questions": len(questions),
         "top_k": settings.top_k,
         "source_hit_at_10": round(source_hit, 6),
+        "text_hit_at_10": round(text_hit, 6),
         "brute_force_recall_at_10": round(agreement, 6),
         "eval_seconds": round(elapsed, 3),
         "guarantees": {
@@ -165,6 +187,7 @@ def evaluate(
         _write_jsonl(settings.results_dir / "baseline_answers.jsonl", answers)
     print(
         f"source_hit_at_10={report['source_hit_at_10']} "
+        f"text_hit_at_10={report['text_hit_at_10']} "
         f"brute_force_recall_at_10={report['brute_force_recall_at_10']} "
         f"questions={len(questions)}",
         flush=True,

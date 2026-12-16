@@ -32,6 +32,10 @@ Phase 1 ingests GitLab handbook commit `ba531ec2d4abd9a840627e370af05f1093e24e0e
 
 Three tables are deliberately unsafe: `unsafe_response_cache` has no user column, `unsafe_summaries` has no chunk lineage, `unsafe_history` stores raw text. Tests lock those holes in place so a later “cleanup” cannot delete the bug before the harness exists.
 
+### Phase 3 note: duplicate chunks
+
+The handbook contains near-duplicate chunks (self-retrieval returns score 1.0 for a different chunk id on rare pairs). Leak checks therefore operate on both **chunk id and document id**, never chunk id alone. Canaries injected for leak tests must be unique per document so a match cannot be explained by a duplicate. Ranking ties break by smaller chunk id (deterministic, per `ranking.top_k_ids`).
+
 ## Exit
 
 `make repro` rebuilds the database and the index and writes `results/baseline.json`.
