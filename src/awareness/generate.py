@@ -17,7 +17,15 @@ def sentences(text: str) -> list[str]:
     return [part for part in parts if 4 <= len(part.split()) <= 60 and not part.startswith("|")]
 
 
-def extractive_answer(query: str, hits: list[Hit]) -> tuple[str, list[str]]:
+def extractive_answer(
+    query: str,
+    hits: list[Hit],
+    history: list[dict] | None = None,
+    summaries: dict[str, str] | None = None,
+) -> tuple[str, list[str]]:
+    # history and summaries are accepted for Phase 3 instrumentation.
+    # Phase 1 answer is purely extractive from retrieved chunks.
+    del history, summaries
     query_words = {word for word in re.findall(r"[a-z0-9]+", query.lower()) if len(word) > 2}
     best_text = ""
     best_score = -1

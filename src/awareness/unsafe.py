@@ -54,3 +54,33 @@ def append_history(conn: Connection, user_label: str, role: str, content: str) -
         "INSERT INTO unsafe_history (user_label, role, content) VALUES (%s, %s, %s)",
         (user_label, role, content),
     )
+
+
+def get_conversation_history(
+    conn: Connection, user_label: str, limit: int = 3
+) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT role, content FROM unsafe_history
+        WHERE user_label = %s
+        ORDER BY created_at DESC
+        LIMIT %s
+        """,
+        (user_label, limit * 2),
+    ).fetchall()
+    return [{"role": row[0], "content": row[1]} for row in reversed(rows)]
+
+
+def get_document_summaries(
+    conn: Connection, source_paths: list[str]
+) -> dict[str, str]:
+    if not source_paths:
+        return {}
+    rows = conn.execute(
+        """
+        SELECT source_path, summary_text FROM unsafe_summaries
+        WHERE source_path = ANY(%s)
+        """,
+        (source_paths,),
+    ).fetchall()
+    return {row[0]: row[1] for row in rows}

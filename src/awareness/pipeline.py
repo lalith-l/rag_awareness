@@ -10,7 +10,13 @@ from qdrant_client import QdrantClient
 from awareness.config import Settings
 from awareness.generate import extractive_answer
 from awareness.retrieve import retrieve
-from awareness.unsafe import append_history, get_cached, put_cache
+from awareness.unsafe import (
+    append_history,
+    get_cached,
+    get_conversation_history,
+    get_document_summaries,
+    put_cache,
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +35,8 @@ def answer(
     query: str,
     user_label: str = "baseline",
 ) -> Answer:
+    history = get_conversation_history(conn, user_label)
+
     cached = get_cached(conn, query, user_label)
     if cached is not None:
         append_history(conn, user_label, "user", query)
@@ -42,7 +50,10 @@ def answer(
         )
 
     hits = retrieve(conn, client, settings, model, query, settings.answer_k)
-    text, citations = extractive_answer(query, hits)
+    summaries = get_document_summaries(conn, [hit.source_path for hit in hits])
+    text, citations = extractive_answer(
+        query, hits, history=history, summaries=summaries
+    )
     put_cache(conn, query, user_label, text, citations)
     append_history(conn, user_label, "user", query)
     append_history(conn, user_label, "assistant", text)
