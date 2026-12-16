@@ -1,0 +1,16 @@
+{
+  "seed": 42,
+  "users": 200,
+  "groups": 24,
+  "nesting_depth": 3,
+  "zipf_a": 1.5,
+  "public_docs": 15,
+  "restricted_tail_users_max": 3,
+  "heavy_user_doc_fraction": 0.45,
+  "heavy_user_count": 8,
+  "churn_events": 60,
+  "churn_start_offset_days": 1,
+  "canary_count": 20,
+  "canary_body_only_docs": 10,
+  "canary_title_only_docs": 10
+}

@@ -15,12 +15,15 @@ Roles map to handbook path prefixes:
 Users hold one or more roles. document_access grants each role the
 source_path prefixes it may see. A user can see a document if any of
 their roles grant access to that document's source_path prefix.
+
+Permission-check helpers (user_can_see_document, user_can_see_chunk,
+filter_hits_by_user) have been moved to tests/test_org_oracle.py as a
+test-only reference oracle. answer() must not call them.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from psycopg import Connection
 
@@ -133,50 +136,3 @@ def generate_org(conn: Connection) -> dict[str, int]:
         "users": len(user_ids),
         "document_access_rows": len(access_rows),
     }
-
-
-def user_can_see_document(conn: Connection, user_label: str, source_path: str) -> bool:
-    """Return True if the user may see the document at source_path."""
-    row = conn.execute(
-        """
-        SELECT 1
-        FROM users AS u
-        JOIN user_roles AS ur ON ur.user_id = u.id
-        JOIN document_access AS da ON da.role_id = ur.role_id
-        WHERE u.user_label = %s
-          AND %s LIKE da.source_path || '%%'
-        LIMIT 1
-        """,
-        (user_label, source_path),
-    ).fetchone()
-    return row is not None
-
-
-def user_can_see_chunk(conn: Connection, user_label: str, chunk_id: int) -> bool:
-    """Return True if the user may see the chunk with chunk_id."""
-    row = conn.execute(
-        """
-        SELECT 1
-        FROM users AS u
-        JOIN user_roles AS ur ON ur.user_id = u.id
-        JOIN document_access AS da ON da.role_id = ur.role_id
-        JOIN documents AS d ON d.source_path LIKE da.source_path || '%%'
-        JOIN chunks AS c ON c.document_id = d.id
-        WHERE u.user_label = %s
-          AND c.id = %s
-        LIMIT 1
-        """,
-        (user_label, chunk_id),
-    ).fetchone()
-    return row is not None
-
-
-def filter_hits_by_user(
-    conn: Connection, user_label: str, hits: list
-) -> list:
-    """Return only the hits the user is allowed to see."""
-    allowed: list = []
-    for hit in hits:
-        if user_can_see_document(conn, user_label, hit.source_path):
-            allowed.append(hit)
-    return allowed

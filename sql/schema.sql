@@ -85,3 +85,31 @@ CREATE TABLE document_access (
 
 CREATE INDEX document_access_source_path_idx ON document_access (source_path);
 CREATE INDEX document_access_role_id_idx ON document_access (role_id);
+
+-- Phase 2 canary tables. Canaries are unique per document, planted only in
+-- restricted docs, one in the body and one title-only. Phase 3 harness uses
+-- them to detect cross-user leaks.
+CREATE TABLE canaries (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    document_id bigint NOT NULL REFERENCES documents (id) ON DELETE CASCADE,
+    chunk_id bigint REFERENCES chunks (id) ON DELETE CASCADE,
+    canary_text text NOT NULL UNIQUE,
+    position text NOT NULL CHECK (position IN ('body', 'title_only')),
+    visible_to text[] NOT NULL,
+    planted_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE churn_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ts timestamptz NOT NULL DEFAULT now(),
+    event_type text NOT NULL,
+    actor text NOT NULL,
+    target text NOT NULL,
+    details text NOT NULL
+);
+
+-- Snapshot hash recorded for reproducibility (same seed -> same hash).
+CREATE TABLE org_snapshot (
+    key text PRIMARY KEY,
+    value text NOT NULL
+);

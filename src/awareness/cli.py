@@ -29,7 +29,8 @@ from awareness.embeddings import load_model, tokenizer_for
 from awareness.evaluate import evaluate
 from awareness.index import build_index, qdrant_client
 from awareness.ingest import ingest_handbook
-from awareness.org import generate_org
+from awareness.org_gen import generate_snapshot, apply_snapshot, load_params
+from awareness.embeddings import embed_passages
 
 
 def _free_gib(path: str) -> float:
@@ -40,6 +41,44 @@ def _free_gib(path: str) -> float:
 def _services(settings: Settings) -> None:
     script = settings.root / "scripts" / "services.sh"
     subprocess.run(["bash", str(script), "start"], check=True)
+
+
+def _reembed_changed_chunks(conn: Connection, settings: Settings,
+                            model: object, client) -> None:
+    """Re-embed only chunks whose text was modified by canary planting.
+
+    Canary-modified chunks contain 'CANARY-' in their text. Upsert new
+    vectors to Qdrant for those chunk IDs only.
+    """
+    rows = conn.execute(
+        """
+        SELECT c.id, c.text FROM chunks c
+        WHERE c.text LIKE '%CANARY-%'
+        """
+    ).fetchall()
+    if not rows:
+        return
+
+    chunk_ids = [int(r[0]) for r in rows]
+    texts = [r[1] for r in rows]
+    vectors = embed_passages(model, texts)
+
+    from qdrant_client.models import PointStruct
+    points = [
+        PointStruct(id=cid, vector=v.tolist(),
+                    payload={"chunk_id": cid, "canary_modified": True})
+        for cid, v in zip(chunk_ids, vectors, strict=True)
+    ]
+    client.upsert(collection_name=settings.collection, points=points, wait=True)
+
+    # Record canary stats separately from baseline.json
+    import json as _json
+    canary_report = {
+        "canary_chunks_reembedded": len(chunk_ids),
+        "chunk_ids": chunk_ids,
+    }
+    path = settings.results_dir / "canary.json"
+    path.write_text(_json.dumps(canary_report, indent=2) + "\n")
 
 
 def _verify_resume_pins(settings: Settings, conn) -> None:
@@ -91,10 +130,17 @@ def _run_pipeline(settings: Settings, sha: str, model, tokenizer, conn, clean: b
         "skipped": ingest_stats["skipped"],
         "summaries": int(conn.execute("SELECT count(*) FROM unsafe_summaries").fetchone()[0]),
     }
-    org_stats = generate_org(conn)
+
+    # Build index and evaluate BEFORE canary planting, so baseline.json
+    # is computed from original text without canaries.
     client = qdrant_client(settings)
     build_index(conn, settings, model, client)
     report = evaluate(conn, client, settings, model)
+
+    # Phase 2: generate org snapshot and plant canaries AFTER baseline eval.
+    # Canary text changes modify chunk text; changed chunks are re-embedded.
+    org_stats = apply_snapshot(conn, generate_snapshot(conn))
+    _reembed_changed_chunks(conn, settings, model, client)
 
     report["ingest"] = real_ingest
     report["org"] = org_stats
