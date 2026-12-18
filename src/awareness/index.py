@@ -19,6 +19,7 @@ from qdrant_client.models import Distance, PointStruct, VectorParams
 from awareness.config import Settings
 from awareness.db import get_meta_int, set_meta
 from awareness.embeddings import embed_passages
+from awareness.embed_cache import EmbedCache
 
 
 def qdrant_client(settings: Settings) -> QdrantClient:
@@ -51,6 +52,24 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
     vectors_path = settings.embedding_dir / "vectors.f32"
     ids_path = settings.embedding_dir / "ids.npy"
     meta_path = settings.embedding_dir / "meta.json"
+    cache_dir = settings.embedding_dir / "cache"
+
+    # Embedding cache: sha256(text + model + prefix) -> vector
+    cache = EmbedCache(cache_dir, settings.embedding_model, use_query_prefix=False)
+
+    # Seed cache from existing memmap for non-CANARY chunks (avoids re-embed)
+    chunk_texts: dict[int, str] = {}
+    seeded = 0
+    if vectors_path.exists() and ids_path.exists():
+        all_rows_for_seed = conn.execute(
+            "SELECT c.id, c.text FROM chunks AS c ORDER BY c.id"
+        ).fetchall()
+        chunk_texts = {int(r[0]): r[1] for r in all_rows_for_seed}
+        seeded = cache.seed_from_memmap(
+            vectors_path, ids_path, chunk_texts,
+            dim=settings.embedding_dim, skip_canary=True,
+        )
+    print(f"embed cache seeded={seeded}", flush=True)
 
     # Load progress
     index_chunks_done = get_meta_int(conn, "index_chunks_done") or 0
@@ -92,7 +111,24 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
         nonlocal written
         if not batch_texts:
             return
-        embedded = embed_passages(model, batch_texts)
+        # Check cache for each text; embed only misses
+        rows: list[np.ndarray] = [None] * len(batch_texts)  # type: ignore[list-item]
+        miss_indices: list[int] = []
+        for i, text in enumerate(batch_texts):
+            cached = cache.get(text)
+            if cached is not None:
+                rows[i] = cached
+            else:
+                miss_indices.append(i)
+
+        if miss_indices:
+            miss_texts = [batch_texts[i] for i in miss_indices]
+            embedded_miss = embed_passages(model, miss_texts)
+            for idx, vec in zip(miss_indices, embedded_miss, strict=True):
+                rows[idx] = vec
+                cache.put(batch_texts[idx], vec)
+
+        embedded = np.vstack(rows)  # type: ignore[arg-type]
         if embedded.shape[1] != settings.embedding_dim:
             raise SystemExit(
                 f"Model returned dimension {embedded.shape[1]}, pins say {settings.embedding_dim}"
@@ -170,7 +206,12 @@ def build_index(conn: Connection, settings: Settings, model: object, client: Qdr
     set_meta(conn, "embedding_model", settings.embedding_model)
     set_meta(conn, "embedding_count", str(count))
     conn.commit()
-    print(f"index done vectors={count} dim={settings.embedding_dim}", flush=True)
+    stats = cache.stats()
+    print(
+        f"index done vectors={count} dim={settings.embedding_dim} "
+        f"cache hits={stats['hits']} misses={stats['misses']}",
+        flush=True,
+    )
     return int(count)
 
 

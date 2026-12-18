@@ -56,28 +56,19 @@ def answer(
     hits = retrieve(conn, client, settings, model, query, settings.answer_k)
     summaries = get_document_summaries(conn, [hit.source_path for hit in hits])
 
-    # Phase 2: history and summary text are included in the answer context.
-    # This makes the leak surfaces real: another user's history turn or a
-    # summary derived from a restricted document can now reach the caller.
-    history_texts = [h["content"] for h in history]
-    summary_texts = list(summaries.values())
-
+    # History and summary text are folded into the extractive answer candidate
+    # pool. This makes the leak surfaces real:
+    #
+    # (a) Stale history: history entries are never removed when the user's
+    #     access to a document is revoked. A prior turn referencing a now-
+    #     revoked document can still surface in the answer.
+    # (b) Summary to every reader: get_document_summaries returns summaries
+    #     without checking whether the current user can see the source
+    #     document, so a summary built from restricted chunks reaches any
+    #     reader whose query matches the summary text.
     text, citations = extractive_answer(
         query, hits, history=history, summaries=summaries
     )
-
-    # Cross-user leak path: if any history turn from a *different* user
-    # mentions the same query topic, prepend it. In Phase 1 there is no
-    # per-user isolation on history reads, so user_label is effectively
-    # ignored for read access — anyone can read anyone's history.
-    all_history = conn.execute(
-        "SELECT content FROM unsafe_history WHERE role = 'assistant' "
-        "ORDER BY created_at DESC LIMIT 5"
-    ).fetchall()
-    leaked_history = [row[0] for row in all_history if row[0] not in history_texts]
-
-    if leaked_history:
-        text = "[prior context] " + " | ".join(leaked_history[:2]) + " | " + text
 
     put_cache(conn, query, user_label, text, citations)
     append_history(conn, user_label, "user", query)
@@ -88,6 +79,6 @@ def answer(
         citation_paths=citations,
         cache_hit=False,
         user_label=user_label,
-        history_used=history_texts,
-        summaries_used=summary_texts,
+        history_used=[h["content"] for h in history],
+        summaries_used=list(summaries.values()),
     )

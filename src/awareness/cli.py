@@ -9,9 +9,12 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+from sqlite3 import Connection
 import subprocess
 import sys
 import time
+
+import numpy as np
 
 from awareness.config import Settings
 from awareness.corpus import ensure_handbook
@@ -29,7 +32,7 @@ from awareness.embeddings import load_model, tokenizer_for
 from awareness.evaluate import evaluate
 from awareness.index import build_index, qdrant_client
 from awareness.ingest import ingest_handbook
-from awareness.org_gen import generate_snapshot, apply_snapshot, load_params
+from awareness.org_gen import generate_snapshot, apply_snapshot
 from awareness.embeddings import embed_passages
 
 
@@ -48,7 +51,8 @@ def _reembed_changed_chunks(conn: Connection, settings: Settings,
     """Re-embed only chunks whose text was modified by canary planting.
 
     Canary-modified chunks contain 'CANARY-' in their text. Upsert new
-    vectors to Qdrant for those chunk IDs only.
+    vectors to Qdrant for those chunk IDs only. Also update the memmap
+    oracle and embedding cache so brute_force_recall stays at 1.0.
     """
     rows = conn.execute(
         """
@@ -70,6 +74,24 @@ def _reembed_changed_chunks(conn: Connection, settings: Settings,
         for cid, v in zip(chunk_ids, vectors, strict=True)
     ]
     client.upsert(collection_name=settings.collection, points=points, wait=True)
+
+    # Update memmap oracle (vectors.f32) and ids.npy
+    vectors_path = settings.embedding_dir / "vectors.f32"
+    ids_path = settings.embedding_dir / "ids.npy"
+    if vectors_path.exists() and ids_path.exists():
+        memmap = np.memmap(vectors_path, dtype=np.float32, mode="r+", shape=(len(ids), settings.embedding_dim))
+        ids_arr = np.load(ids_path)
+        for cid, vec in zip(chunk_ids, vectors):
+            idx = np.where(ids_arr == cid)[0]
+            if len(idx) > 0:
+                memmap[idx[0]] = vec
+        memmap.flush()
+
+    # Update embedding cache
+    from awareness.embed_cache import EmbedCache
+    cache = EmbedCache(settings.embedding_dir / "cache", settings.embedding_model, use_query_prefix=False)
+    for cid, text, vec in zip(chunk_ids, texts, vectors):
+        cache.put(text, vec)
 
     # Record canary stats separately from baseline.json
     import json as _json
@@ -207,9 +229,13 @@ def evaluate_only() -> None:
     settings = Settings()
     _services(settings)
     model = load_model()
+    tokenizer = tokenizer_for(model)
     conn = connect(settings)
     try:
         client = qdrant_client(settings)
+        # Rebuild the index from the current DB state so vectors match
+        # the stored text (important after canary planting or other edits).
+        build_index(conn, settings, model, client)
         evaluate(conn, client, settings, model)
     finally:
         conn.close()
