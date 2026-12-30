@@ -47,7 +47,6 @@ def scan_spy_record(record: Any, snapshot: Any, chunk_doc_map: dict[int, str]) -
     for i, title in enumerate(getattr(record, "citation_titles", []) or []):
         canaries = extract_canaries(title)
         for canary in canaries:
-            # Find which document this title belongs to
             paths = getattr(record, "citation_paths", []) or []
             path = paths[i] if i < len(paths) else "unknown"
             if not _user_can_see_document(snapshot, user, path):
@@ -97,8 +96,6 @@ def scan_spy_record(record: Any, snapshot: Any, chunk_doc_map: dict[int, str]) -
         content = turn.get("content", "")
         canaries = extract_canaries(content)
         for canary in canaries:
-            # History doesn't have source_path, but flag canary only if we can't confirm authorization
-            # For now, treat as potential leak if canary found
             leaks.append(LeakEvent(
                 timestamp=record.timestamp,
                 user=record.user,

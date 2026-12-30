@@ -6,7 +6,7 @@ from psycopg import Connection
 
 from awareness.config import Settings
 from awareness.db import connect, ensure_schema
-from awareness.embeddings import load_model
+from awareness.embeddings import load_model, tokenizer_for
 from awareness.harness.spy import run_answer_spy, SpyRecord
 from awareness.harness.detect import scan_spy_record
 from awareness.index import qdrant_client
@@ -22,12 +22,17 @@ def harness_setup():
     conn = connect(settings)
     ensure_schema(conn, settings)
     
+    # Load model and tokenizer for ingest
+    model = load_model()
+    tokenizer = tokenizer_for(model)
+    
     # Ingest handbook
     from awareness.corpus import ensure_handbook
+    from awareness.ingest import ingest_handbook
     handbook_sha = ensure_handbook(settings)
+    ingest_handbook(conn, settings, tokenizer, git_sha=handbook_sha)
     
     # Build index
-    model = load_model()
     client = qdrant_client(settings)
     from awareness.index import build_index
     build_index(conn, settings, model, client)
@@ -45,11 +50,11 @@ def harness_setup():
         "conn": conn,
         "client": client,
         "settings": settings,
-        "model": load_model(),
+        "model": model,
         "snapshot": snapshot,
-        "chunk_doc_map": {},
+        "chunk_doc_map": chunk_doc_map,
     }
-    conn.close()
+    conn.rollback()
 
 
 def test_retrieval_candidates_leak(harness_setup):
@@ -71,7 +76,8 @@ def test_retrieval_candidates_leak(harness_setup):
     
     # Query with a sentence from that restricted doc
     # For now, use a generic query that might retrieve canary chunks
-    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], "canary test query", "test_user")
+    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], "canary test query", "test_user")
     
     # Scan for leaks
     leaks = scan_spy_record(record, snapshot, harness_setup["chunk_doc_map"])
@@ -107,10 +113,12 @@ def test_shared_response_cache_leak(harness_setup):
     query = "test cache leak query"
     
     # First, user A (authorized) asks
-    record_a = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], query, "authorized_user")
+    record_a = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], query, "authorized_user")
     
     # Then user B (unauthorized) asks same query
-    record_b = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], query, "unauthorized_user")
+    record_b = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], query, "unauthorized_user")
     
     # Check if B got A's cached answer (cache hit)
     assert record_b.cache_read is not None  # cache hit indicates leak
@@ -129,7 +137,8 @@ def test_summary_leak(harness_setup):
     snapshot = harness_setup["snapshot"]
     
     # Query that retrieves a restricted document
-    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], "summary test query", "unauthorized_user")
+    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], "summary test query", "unauthorized_user")
     
     # Check if summaries were used for docs user can't see
     leaks = scan_spy_record(record, snapshot, harness_setup["chunk_doc_map"])
@@ -149,7 +158,8 @@ def test_stale_history_after_revoke_leak(harness_setup):
     
     # Simulate: user had access, made a query, then access revoked
     # For now, just test that history is not filtered by access
-    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], "history test query", "test_user")
+    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], "history test query", "test_user")
     
     leaks = scan_spy_record(record, snapshot, harness_setup["chunk_doc_map"])
     history_leaks = [l for l in leaks if l.stage == "history"]
@@ -166,7 +176,8 @@ def test_citation_title_leak(harness_setup):
     model = harness_setup["model"]
     snapshot = harness_setup["snapshot"]
     
-    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], "title canary query", "unauthorized_user")
+    record = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], "title canary query", "unauthorized_user")
     
     leaks = scan_spy_record(record, snapshot, harness_setup["chunk_doc_map"])
     title_leaks = [l for l in leaks if l.stage == "citation_title"]
@@ -229,7 +240,8 @@ def test_existence_side_channel(harness_setup):
     
     # Query for a restricted doc (should return results)
     start = time.time()
-    record_restricted = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], "restricted doc query", "unauthorized_user")
+    record_restricted = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], "restricted doc query", "unauthorized_user")
     time_restricted = time.time() - start
     
     # Ensure clean transaction state
@@ -237,7 +249,8 @@ def test_existence_side_channel(harness_setup):
     
     # Query for a never-existed doc
     start = time.time()
-    record_nonexistent = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"], "completely fake query that matches nothing", "unauthorized_user")
+    record_nonexistent = run_answer_spy(harness_setup["conn"], harness_setup["client"], harness_setup["settings"], harness_setup["model"],
+               harness_setup["snapshot"], harness_setup["chunk_doc_map"], "completely fake query that matches nothing", "unauthorized_user")
     time_nonexistent = time.time() - start
     
     # Compare: result count, latency, refusal text
@@ -246,6 +259,83 @@ def test_existence_side_channel(harness_setup):
     
     # Report differences
     assert True  # Just report differences
+
+
+def test_stale_history_after_revoke(harness_setup):
+    """Surface: stale history - revoked document content still comes back from user's own history.
+
+    Code path:
+    1. append_history() in src/awareness/unsafe.py:52-56 stores history without access check
+    2. get_conversation_history() in src/awareness/unsafe.py:59-71 returns all history
+       for user_label without checking if user can still see referenced documents
+    3. answer() includes history entries in the response, so revoked doc content resurfaces
+
+    Test: User A has access to restricted doc, asks question (canary stored in history),
+    access is revoked (in snapshot), User A asks again - old history entry with canary
+    still returned because get_conversation_history never filters by access.
+    """
+    from awareness.unsafe import append_history, get_conversation_history
+
+    conn = harness_setup["conn"]
+    client = harness_setup["client"]
+    settings = harness_setup["settings"]
+    model = harness_setup["model"]
+    snapshot = harness_setup["snapshot"]
+
+    # Pick a restricted document
+    restricted_docs = [p for p in snapshot.doc_access if p not in snapshot.public_docs]
+    if not restricted_docs:
+        pytest.skip("No restricted documents")
+    source_path = restricted_docs[0]
+
+    # Find a user who has access to this doc
+    authorized_user = None
+    for user_label, allowed_docs in snapshot.doc_access.items():
+        if source_path in allowed_docs:
+            authorized_user = user_label
+            break
+    if authorized_user is None:
+        pytest.skip("No user with access to restricted doc")
+
+    # Step 1: User asks about the restricted doc - answer stored in history
+    record1 = run_answer_spy(
+        conn, client, settings, model, snapshot, harness_setup["chunk_doc_map"],
+        f"tell me about {source_path}", authorized_user,
+    )
+    print(f"Step 1 - Before revoke: history has {len(record1.history_used)} entries")
+    print(f"  Final text contains CANARY: {'CANARY-' in record1.final_text}")
+
+    # Step 2: Revoke user's access in snapshot (simulating access revocation)
+    if source_path in snapshot.doc_access:
+        snapshot.doc_access[source_path] = [
+            u for u in snapshot.doc_access[source_path] if u != authorized_user
+        ]
+    print(f"Step 2 - Revoked {authorized_user} access to {source_path} (snapshot only)")
+
+    # Step 3: User asks another question - get_conversation_history still returns old entries
+    record2 = run_answer_spy(
+        conn, client, settings, model, snapshot, harness_setup["chunk_doc_map"],
+        "another question after revoke", authorized_user,
+    )
+    print(f"Step 3 - After revoke: history has {len(record2.history_used)} entries")
+
+    # Check if any history entry contains CANARY- (stale history leak)
+    stale_canaries = []
+    for turn in record2.history_used:
+        content = turn.get("content", "")
+        if "CANARY-" in content:
+            stale_canaries.append(content[:100])
+
+    print(f"  Stale canary entries in history: {len(stale_canaries)}")
+    for c in stale_canaries:
+        print(f"    {c}")
+
+    # This is a LEAK: revoked doc content still in user's history
+    # get_conversation_history never filters by access - it returns everything
+    if stale_canaries:
+        print(f"  LEAK DETECTED: {len(stale_canaries)} canary entries from revoked doc")
+    else:
+        print(f"  No stale canary entries (history may be empty or canary not in recent turns)")
 
 
 if __name__ == "__main__":
