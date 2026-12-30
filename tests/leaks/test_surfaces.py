@@ -81,13 +81,13 @@ def test_retrieval_candidates_leak(harness_setup):
     assert True  # xfail until we have proper canary queries
 
 
-@pytest.mark.xfail(reason="Keyword arm not built yet")
+@pytest.mark.skip(reason="Keyword arm component not built yet")
 def test_keyword_arm_leak(harness_setup):
     """Surface: keyword arm (not built yet)."""
     pass
 
 
-@pytest.mark.xfail(reason="Reranker not built yet")
+@pytest.mark.skip(reason="Reranker spy component not built yet")
 def test_reranker_spy_leak(harness_setup):
     """Surface: reranker spy (not built yet)."""
     pass

@@ -54,7 +54,7 @@ CREATE TABLE corpus_meta (
 );
 
 -- Phase 2: synthetic org + document permissions.
--- Users belong to roles; roles are granted document source_path prefixes.
+-- Users belong to roles, roles are granted document source path prefixes
 -- Phase 3 leak harness uses these to verify no unauthorized document
 -- reaches a user through cache, summary, history, or retrieval.
 CREATE TABLE roles (

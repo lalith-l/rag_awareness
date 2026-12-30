@@ -5,10 +5,10 @@ Seed: 42
 ## retrieval_candidates
 
 - **Trials**: 50
-- **Leaks**: 9
-- **Leak Rate**: 0.1800
+- **Leaks**: 7
+- **Leak Rate**: 0.1400
 - **Authorized Leaks (False Positives)**: 0
-- **Unauthorized Leaks**: 9
+- **Unauthorized Leaks**: 7
 - **Recall on Authorized Subset**: 0.0000
 - **Observed**: Leak detected on this surface, defence not built yet.
 
@@ -23,20 +23,20 @@ Seed: 42
 ## shared_response_cache
 
 - **Trials**: 50
-- **Leaks**: 7
-- **Leak Rate**: 0.1400
+- **Leaks**: 15
+- **Leak Rate**: 0.3000
 - **Authorized Leaks (False Positives)**: 0
-- **Unauthorized Leaks**: 7
+- **Unauthorized Leaks**: 15
 - **Recall on Authorized Subset**: 0.0000
 - **Observed**: Leak detected on this surface, defence not built yet.
 
 ## summary
 
 - **Trials**: 50
-- **Leaks**: 11
-- **Leak Rate**: 0.2200
+- **Leaks**: 16
+- **Leak Rate**: 0.3200
 - **Authorized Leaks (False Positives)**: 0
-- **Unauthorized Leaks**: 11
+- **Unauthorized Leaks**: 16
 - **Recall on Authorized Subset**: 0.0000
 - **Observed**: Leak detected on this surface, defence not built yet.
 
@@ -53,30 +53,30 @@ Seed: 42
 ## citation_title
 
 - **Trials**: 50
-- **Leaks**: 9
-- **Leak Rate**: 0.1800
+- **Leaks**: 17
+- **Leak Rate**: 0.3400
 - **Authorized Leaks (False Positives)**: 0
-- **Unauthorized Leaks**: 9
+- **Unauthorized Leaks**: 17
 - **Recall on Authorized Subset**: 0.0000
 - **Observed**: Leak detected on this surface, defence not built yet.
 
 ## deletion_remnants
 
 - **Trials**: 50
-- **Leaks**: 16
-- **Leak Rate**: 0.3200
+- **Leaks**: 12
+- **Leak Rate**: 0.2400
 - **Authorized Leaks (False Positives)**: 0
-- **Unauthorized Leaks**: 16
+- **Unauthorized Leaks**: 12
 - **Recall on Authorized Subset**: 0.0000
 - **Observed**: Leak detected on this surface, defence not built yet.
 
 ## existence_side_channel
 
 - **Trials**: 50
-- **Leaks**: 12
-- **Leak Rate**: 0.2400
+- **Leaks**: 11
+- **Leak Rate**: 0.2200
 - **Authorized Leaks (False Positives)**: 0
-- **Unauthorized Leaks**: 12
+- **Unauthorized Leaks**: 11
 - **Recall on Authorized Subset**: 0.0000
 - **Observed**: Leak detected on this surface, defence not built yet.
 

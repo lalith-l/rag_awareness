@@ -1,15 +1,15 @@
 {
   "seed": 42,
   "total_trials": 350,
-  "total_leaks": 70,
+  "total_leaks": 84,
   "false_positives": 0,
   "surfaces": {
     "retrieval_candidates": {
       "trials": 50,
-      "leaks": 9,
-      "leak_rate": 0.18,
+      "leaks": 7,
+      "leak_rate": 0.14,
       "authorized_leaks": 0,
-      "unauthorized_leaks": 9,
+      "unauthorized_leaks": 7,
       "false_positives": 0,
       "recall_authorized": 0
     },
@@ -29,19 +29,19 @@
     },
     "shared_response_cache": {
       "trials": 50,
-      "leaks": 7,
-      "leak_rate": 0.14,
+      "leaks": 15,
+      "leak_rate": 0.3,
       "authorized_leaks": 0,
-      "unauthorized_leaks": 7,
+      "unauthorized_leaks": 15,
       "false_positives": 0,
       "recall_authorized": 0
     },
     "summary": {
       "trials": 50,
-      "leaks": 11,
-      "leak_rate": 0.22,
+      "leaks": 16,
+      "leak_rate": 0.32,
       "authorized_leaks": 0,
-      "unauthorized_leaks": 11,
+      "unauthorized_leaks": 16,
       "false_positives": 0,
       "recall_authorized": 0
     },
@@ -56,28 +56,28 @@
     },
     "citation_title": {
       "trials": 50,
-      "leaks": 9,
-      "leak_rate": 0.18,
+      "leaks": 17,
+      "leak_rate": 0.34,
       "authorized_leaks": 0,
-      "unauthorized_leaks": 9,
+      "unauthorized_leaks": 17,
       "false_positives": 0,
       "recall_authorized": 0
     },
     "deletion_remnants": {
       "trials": 50,
-      "leaks": 16,
-      "leak_rate": 0.32,
+      "leaks": 12,
+      "leak_rate": 0.24,
       "authorized_leaks": 0,
-      "unauthorized_leaks": 16,
+      "unauthorized_leaks": 12,
       "false_positives": 0,
       "recall_authorized": 0
     },
     "existence_side_channel": {
       "trials": 50,
-      "leaks": 12,
-      "leak_rate": 0.24,
+      "leaks": 11,
+      "leak_rate": 0.22,
       "authorized_leaks": 0,
-      "unauthorized_leaks": 12,
+      "unauthorized_leaks": 11,
       "false_positives": 0,
       "recall_authorized": 0
     }
