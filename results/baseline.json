@@ -1,0 +1,25 @@
+{
+  "results_version": 1,
+  "phase": 1,
+  "handbook_sha": "ba531ec2d4abd9a840627e370af05f1093e24e0e",
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "embedding_backend": "fastembed 0.10.0 quantized ONNX (Qdrant/bge-small-en-v1.5-onnx-Q)",
+  "embedding_dim": 384,
+  "chunk_tokens": 480,
+  "chunk_overlap": 64,
+  "qdrant_version": "1.20.3",
+  "qdrant_search": "exact",
+  "generator": "extractive",
+  "question_seed": 42,
+  "questions": 50,
+  "top_k": 5,
+  "source_hit_at_10": 0.84,
+  "text_hit_at_10": 0.86,
+  "brute_force_recall_at_10": 0.98,
+  "eval_seconds": 3.405,
+  "guarantees": {
+    "no_leak": "not claimed in phase 1; there is no authorization",
+    "no_staleness": "not claimed in phase 1",
+    "time_travel": "not claimed in phase 1; HEAD only"
+  }
+}
